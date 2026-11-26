@@ -373,7 +373,7 @@
         "unknownOption": "Onbekende opdrachtregeloptie."
       }
     },
-    "help": "Gebruik:\n  motrix-admin pairing pending [--json]\n  motrix-admin pairing approve <user-code> [--json]\n  motrix-admin pairing deny <user-code> [--json]\n  motrix-admin extension pair\n\nDe opdracht communiceert alleen met de actieve Motrix-server via de loopbackinterface van de container.",
+    "help": "Gebruik:\n  motrix-admin pairing pending [--json]\n  motrix-admin pairing approve <user-code> [--json]\n  motrix-admin pairing deny <user-code> [--json]\n  motrix-admin extension pair\n\nDe opdracht communiceert alleen met de actieve Motrix-server via de loopbackinterface van de container.\n\n  motrix-admin token set [--stdin] [--json]\nSet a custom administrator token; weak tokens are accepted with a warning.",
     "pending": {
       "none": "Geen koppelingsverzoeken in behandeling.",
       "row": "{{userCode}}  {{clientName}}  {{clientVersion}}  verloopt over {{ttl}}",
@@ -393,6 +393,21 @@
       "cancelled": "Pairing code view closed. No approval or denial was sent.",
       "invalidSelection": "Select exactly one listed request by its number.",
       "unavailable": "The selected request expired, ended or changed. Start a new pairing attempt in the Extension."
+    },
+    "token": {
+      "weak": "This token may be easy to guess. Consider a longer, unique passphrase. You can still save it.",
+      "invalid": "Enter a nonblank token of up to 1,024 characters, without control characters.",
+      "mismatch": "The new tokens do not match.",
+      "incorrectToken": "The current token is incorrect. Check it and try again.",
+      "managed": "This token is managed by MOTRIX_OPERATOR_TOKEN. Change the deployment environment variable and restart the server.",
+      "unavailable": "The token could not be saved. The previous token is still active. Check server storage and retry.",
+      "rateLimited": "Too many attempts. Wait a minute and try again.",
+      "unknown": "The result could not be confirmed. Check the token file on the server before retrying.",
+      "prompt": "New token (input hidden):",
+      "confirm": "Confirm new token:",
+      "saved": "Token updated. Existing sessions have been signed out. Downloads continue.",
+      "ttyRequired": "Use an interactive terminal, or token set --stdin to read the token from standard input.",
+      "cancelled": "Token change cancelled."
     }
   },
   "operatorUnlock": {
@@ -867,6 +882,7 @@
         "openFileFailedHint": "Controleer of het bestand nog bestaat en of je toestemming hebt om het te openen.",
         "openFolder": "Map openen",
         "pause": "Pauzeren",
+        "pausing": "Pauzeren…",
         "pauseTooltipBatch": "{{n}} van de {{total}} geselecteerde taken pauzeren",
         "queueBoundary": "De selectie staat al aan het begin of einde van de wachtrij",
         "queueMoveFailed": "De wachtrij kon niet worden bijgewerkt.",
@@ -911,7 +927,8 @@
         "downloadToDevice": "Download to this device",
         "revealInFileStation": "Show in File Station",
         "nasFileUnavailable": "File access could not be authorized. Check the account and folder permissions.",
-        "fileStationWindowBlocked": "The browser blocked the File Station window. Allow popups for this site and try again."
+        "fileStationWindowBlocked": "The browser blocked the File Station window. Allow popups for this site and try again.",
+        "fnosHostRequired": "Open Motrix via het fnOS-bureaublad of de mobiele app om deze bestandsactie te gebruiken."
       },
       "column": {
         "connections": "Verbindingen",
@@ -1875,6 +1892,8 @@
     "appearance": {
       "byteUnitBinary": "Binair ({{megabyte}}, {{gigabyte}} · 1024)",
       "byteUnitDecimal": "Decimaal ({{megabyte}}, {{gigabyte}} · 1000)",
+      "keepStatsBarVisible": "Statistieken zichtbaar houden bij geopende details",
+      "keepStatsBarVisibleDesc": "Houd de downloadstatistiekenbalk onder het taakdetailpaneel zichtbaar.",
       "byteUnitSystem": "Eenheden voor grootte en snelheid",
       "byteUnitSystemDefault": "Systeem volgen ({{units}})",
       "byteUnitSystemDesc": "Kies hoe bestandsgroottes en snelheden worden weergegeven.",
@@ -2165,6 +2184,8 @@
         "userAgent": "User-Agent",
         "userAgentDesc": "Identificeert de app bij websites. Wijzig deze als een website een andere vereist."
       },
+      "openingView": "Bij het openen van downloads tonen",
+      "rememberLastSelection": "Laatste keuze onthouden",
       "saveFolders": "Opslagmappen",
       "speedLimit": {
         "adaptiveEnabled": "Bandbreedte reserveren voor andere apps",
@@ -2926,7 +2947,8 @@
       "urlsWithInvalid": "{{valid}} geldig, {{invalid}} ongeldig",
       "userAgent": "User-Agent",
       "validUrlCount": "{{count}} geldig",
-      "selectNasTorrent": "Choose a torrent from the NAS"
+      "selectNasTorrent": "Choose a torrent from the NAS",
+      "fnosAuthorizationPopupBlocked": "Sta pop-ups toe voor deze website en selecteer de map opnieuw."
     },
     "detail": {
       "peers": "Peers: {{count}}",
@@ -2947,6 +2969,7 @@
         "renameFileFailed": "Het bestand kon niet worden hernoemd: {{cause}}"
       },
       "hint": {
+        "btPortBindFailed": "Wijzig de BT-luisterpoort in de BitTorrent-instellingen, herstart de engine en probeer het opnieuw",
         "btMetadataFailed": "Controleer de magnetlink of voeg meer trackers toe en probeer het opnieuw",
         "checksumMismatch": "Het gedownloade bestand is mogelijk beschadigd; download het opnieuw om het te controleren",
         "diskFull": "Maak schijfruimte vrij of wijzig de opslagmap en probeer het opnieuw",
@@ -2958,6 +2981,7 @@
         "unauthorized": "Controleer je inloggegevens of toegangsrechten en probeer het opnieuw"
       },
       "reason": {
+        "btPortBindFailed": "De BitTorrent-luisterpoort is niet beschikbaar",
         "btMetadataFailed": "De torrentmetadata konden niet worden opgehaald",
         "btTrackerError": "Verbinding met de tracker mislukt",
         "checksumMismatch": "De controlesom van het bestand komt niet overeen",
@@ -3545,5 +3569,27 @@
     "invalidOptions": "Elke lijst kan maximaal {{limit}} geldige URL’s bevatten. Privétorrents hebben een tracker nodig.",
     "menuLabel": "Torrentbestand maken…",
     "downloadRequested": "Download aangevraagd: {{path}}"
+  },
+  "operatorToken": {
+    "title": "Access password",
+    "change": "Change password",
+    "effect": "Other devices will need to sign in again.",
+    "currentToken": "Current password",
+    "newToken": "New password",
+    "confirmation": "Confirm new password",
+    "weak": "If you plan to access Motrix over the public internet, use a stronger password.",
+    "invalid": "Remove line breaks and other control characters.",
+    "mismatch": "The passwords do not match.",
+    "incorrectToken": "The current password is incorrect. Try again.",
+    "managed": "This password is managed by the server administrator.",
+    "unavailable": "Could not save. Your current password still works. Try again later.",
+    "rateLimited": "Too many attempts. Wait a minute and try again.",
+    "unknown": "Connection interrupted. The change could not be confirmed.",
+    "saved": "Access password updated.",
+    "saving": "Updating…",
+    "update": "Update password",
+    "requiredCurrent": "Enter your current password.",
+    "requiredNew": "Enter a new password.",
+    "tooLong": "This password is too long. Shorten it and try again."
   }
 }

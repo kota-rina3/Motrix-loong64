@@ -9,7 +9,7 @@
     "openDsm": "Open DSM to sign in"
   },
   "operatorAdmin": {
-    "help": "사용법:\n  motrix-admin pairing pending [--json]\n  motrix-admin pairing approve <user-code> [--json]\n  motrix-admin pairing deny <user-code> [--json]\n  motrix-admin extension pair\n\n이 명령은 컨테이너 루프백을 통해 실행 중인 Motrix 서버와만 통신합니다.",
+    "help": "사용법:\n  motrix-admin pairing pending [--json]\n  motrix-admin pairing approve <user-code> [--json]\n  motrix-admin pairing deny <user-code> [--json]\n  motrix-admin extension pair\n\n이 명령은 컨테이너 루프백을 통해 실행 중인 Motrix 서버와만 통신합니다.\n\n  motrix-admin token set [--stdin] [--json]\nSet a custom administrator token; weak tokens are accepted with a warning.",
     "errorPrefix": "motrix-admin: {{message}}",
     "usageHint": "사용법을 보려면 `motrix-admin --help`를 실행하세요.",
     "pending": {
@@ -71,6 +71,21 @@
       "cancelled": "Pairing code view closed. No approval or denial was sent.",
       "invalidSelection": "Select exactly one listed request by its number.",
       "unavailable": "The selected request expired, ended or changed. Start a new pairing attempt in the Extension."
+    },
+    "token": {
+      "weak": "This token may be easy to guess. Consider a longer, unique passphrase. You can still save it.",
+      "invalid": "Enter a nonblank token of up to 1,024 characters, without control characters.",
+      "mismatch": "The new tokens do not match.",
+      "incorrectToken": "The current token is incorrect. Check it and try again.",
+      "managed": "This token is managed by MOTRIX_OPERATOR_TOKEN. Change the deployment environment variable and restart the server.",
+      "unavailable": "The token could not be saved. The previous token is still active. Check server storage and retry.",
+      "rateLimited": "Too many attempts. Wait a minute and try again.",
+      "unknown": "The result could not be confirmed. Check the token file on the server before retrying.",
+      "prompt": "New token (input hidden):",
+      "confirm": "Confirm new token:",
+      "saved": "Token updated. Existing sessions have been signed out. Downloads continue.",
+      "ttyRequired": "Use an interactive terminal, or token set --stdin to read the token from standard input.",
+      "cancelled": "Token change cancelled."
     }
   },
   "common": {
@@ -873,6 +888,7 @@
       },
       "action": {
         "pause": "일시 정지",
+        "pausing": "일시 중지 중…",
         "queueMoveFailed": "대기열을 업데이트하지 못했습니다.",
         "queueTaskStarted": "이 작업은 더 이상 대기열에 없습니다.",
         "queueMoveHint": "대기열 순서는 다음에 시작할 다운로드를 결정합니다. 열 정렬 순서는 별도로 저장됩니다.",
@@ -938,7 +954,8 @@
         "downloadToDevice": "Download to this device",
         "revealInFileStation": "Show in File Station",
         "nasFileUnavailable": "File access could not be authorized. Check the account and folder permissions.",
-        "fileStationWindowBlocked": "The browser blocked the File Station window. Allow popups for this site and try again."
+        "fileStationWindowBlocked": "The browser blocked the File Station window. Allow popups for this site and try again.",
+        "fnosHostRequired": "이 파일 작업을 사용하려면 fnOS 데스크톱 또는 모바일 앱에서 Motrix를 여세요."
       },
       "titleCount": "{{shown}}개 표시 · 전체 {{total}}개",
       "type": {
@@ -1128,7 +1145,8 @@
       },
       "undoCorrection": "URL 수정 실행 취소",
       "submissionUnconfirmed": "결과가 확인되지 않았습니다. 다시 시도하면 새 작업을 만들기 전에 원래 요청의 처리 결과를 확인합니다.",
-      "selectNasTorrent": "Choose a torrent from the NAS"
+      "selectNasTorrent": "Choose a torrent from the NAS",
+      "fnosAuthorizationPopupBlocked": "이 사이트의 팝업을 허용한 다음 폴더를 다시 선택하세요."
     },
     "detail": {
       "peers": "피어: {{count}}",
@@ -1201,6 +1219,7 @@
         "checksumMismatch": "파일 체크섬 불일치",
         "tooManyRedirects": "리디렉션 횟수 초과",
         "serverError": "서버가 오류를 반환함",
+        "btPortBindFailed": "BitTorrent 수신 포트를 사용할 수 없습니다",
         "btMetadataFailed": "토렌트 메타데이터를 가져올 수 없음",
         "btTrackerError": "트래커 연결 실패",
         "generic": "다운로드 실패"
@@ -1214,6 +1233,7 @@
         "pathTooLong": "저장 폴더 경로나 파일 이름을 짧게 바꾼 후 다시 시도하세요",
         "checksumMismatch": "다운로드한 파일이 손상되었을 수 있습니다. 다시 다운로드하여 확인하세요",
         "tooManyRedirects": "원본 링크에 문제가 있을 수 있습니다. 다른 링크를 사용해 보세요",
+        "btPortBindFailed": "BitTorrent 설정에서 BT 수신 포트를 변경하고 엔진을 다시 시작한 후 다시 시도하세요",
         "btMetadataFailed": "마그넷 링크를 확인하거나 트래커를 추가한 후 다시 시도하세요"
       }
     },
@@ -1372,6 +1392,8 @@
       "runModeLinuxDesc": "시스템 트레이 지원 여부와 활성화 동작은 데스크톱 환경에 따라 다릅니다.",
       "lightweightMode": "경량 모드",
       "lightweightModeDesc": "창을 닫으면 메모리를 절약합니다. 다운로드는 계속되지만 창을 다시 여는 데 더 오래 걸리며 저장하지 않은 입력 내용은 지워집니다.",
+      "keepStatsBarVisible": "세부 정보가 열려 있을 때 통계 표시",
+      "keepStatsBarVisibleDesc": "작업 세부 정보 패널 아래에 다운로드 통계 표시줄을 유지합니다.",
       "byteUnitSystem": "크기 및 속도 단위",
       "byteUnitSystemDesc": "파일 크기와 속도의 표시 방식을 선택하세요.",
       "byteUnitDecimal": "십진수({{megabyte}}, {{gigabyte}} · 1000)",
@@ -1774,6 +1796,8 @@
       "defaultDownloadFolder": "기본 다운로드 폴더",
       "autofillFromClipboard": "클립보드에서 링크 자동 입력",
       "fillInLinksWhenOpeningNewTask": "새 작업을 열 때 복사한 링크를 붙여넣습니다.",
+      "openingView": "다운로드를 열 때 표시할 항목",
+      "rememberLastSelection": "마지막 선택 기억",
       "saveFolders": "저장 폴더",
       "description": "파일, 다운로드 속도 및 연결"
     },
@@ -3521,5 +3545,27 @@
     "invalidOptions": "목록마다 유효한 URL을 최대 {{limit}}개 입력할 수 있습니다. 비공개 토렌트에는 트래커가 필요합니다.",
     "menuLabel": "토렌트 파일 만들기…",
     "downloadRequested": "다운로드 요청됨: {{path}}"
+  },
+  "operatorToken": {
+    "title": "Access password",
+    "change": "Change password",
+    "effect": "Other devices will need to sign in again.",
+    "currentToken": "Current password",
+    "newToken": "New password",
+    "confirmation": "Confirm new password",
+    "weak": "If you plan to access Motrix over the public internet, use a stronger password.",
+    "invalid": "Remove line breaks and other control characters.",
+    "mismatch": "The passwords do not match.",
+    "incorrectToken": "The current password is incorrect. Try again.",
+    "managed": "This password is managed by the server administrator.",
+    "unavailable": "Could not save. Your current password still works. Try again later.",
+    "rateLimited": "Too many attempts. Wait a minute and try again.",
+    "unknown": "Connection interrupted. The change could not be confirmed.",
+    "saved": "Access password updated.",
+    "saving": "Updating…",
+    "update": "Update password",
+    "requiredCurrent": "Enter your current password.",
+    "requiredNew": "Enter a new password.",
+    "tooLong": "This password is too long. Shorten it and try again."
   }
 }

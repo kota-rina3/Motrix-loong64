@@ -26,6 +26,10 @@ import {
 } from '@core/engine/engine-supervisor'
 import { EventBus } from '@core/events/event-bus'
 import { locateFfmpeg } from '@core/ffmpeg/ffmpeg-locator'
+import {
+  canonicalizeFinalizeCommitRequest,
+  canonicalizeSaveDir,
+} from '@core/fs/canonicalize-save-dir'
 import { pathExists } from '@core/fs/path-exists'
 import { GeoIPManager } from '@core/geoip/geo-ip-manager'
 import { LocaleCoordinator } from '@core/i18n/locale-coordinator'
@@ -68,11 +72,16 @@ import { RegistryClient } from '@core/plugin/registry/registry-client'
 import type { PluginHookRuntime } from '@core/plugin/runtime/plugin-hook-runtime'
 import { createPluginRuntime } from '@core/plugin/runtime/runtime-factory'
 import { PluginRuntimeStartupCoordinator } from '@core/plugin/runtime/startup-coordinator'
+import { LibsodiumSecretStore } from '@core/plugin/secret-store-libsodium'
 import { PluginSecurityService } from '@core/plugin/security/security-service'
 import { PluginStateStore } from '@core/plugin/state/plugin-state-store'
 import { BuiltinUpdater } from '@core/plugin/update/builtin-updater'
 import { AppliedDownloadProxyPolicy } from '@core/proxy/applied-download-proxy-policy'
 import { ProxyBridgeManager } from '@core/proxy/proxy-bridge-manager'
+import {
+  DownloadHandoffJournal,
+  readHandoffActivationOwners,
+} from '@core/session/download-handoff-journal'
 import type { DurableFinalizeRuntime } from '@core/session/durable-finalize-runtime'
 import { MotrixDatabase } from '@core/session/motrix-database'
 import { SessionManager } from '@core/session/session-manager'
@@ -119,6 +128,7 @@ import {
 } from '@core/task/task-recovery-service'
 import { TaskUpdatePublisher } from '@core/task/task-update-publisher'
 import { TorrentMetaStoreImpl } from '@core/task/torrent-meta-store'
+import { reconcileFollowedMagnetTasks } from '@core/torrent/magnet-follow-reconciler'
 import { MagnetTracker } from '@core/torrent/magnet-tracker'
 import { shouldSkipForPendingMagnetMetadata } from '@core/torrent/metadata-task-filter'
 import { TorrentParser } from '@core/torrent/torrent-parser'
@@ -164,6 +174,10 @@ import {
 } from 'electron'
 import { bootstrapBridge, createNativeMessagingInstaller } from './bridge'
 import { BridgeManager } from './bridge/bridge-manager'
+import {
+  activateDesktopHandoff,
+  desktopDownloadHandoff,
+} from './bridge/desktop-download-handoff'
 import { isPackagedLinuxFlatpak } from './bridge/flatpak-environment'
 import { resolvePackagedLinuxSnapEnvironment } from './bridge/snap-environment'
 import { CliToolService } from './cli/cli-tool-service'
@@ -428,6 +442,14 @@ const settingsManager = new SettingsManager(settingsPath, {
     ) {
       eventBus.emit(Events.NotificationsChanged)
     }
+    if (old.app.downloadsOpeningView !== updated.app.downloadsOpeningView) {
+      eventBus.emit(Events.DownloadsOpeningViewChanged)
+    }
+    if (old.app.keepStatsBarVisible !== updated.app.keepStatsBarVisible) {
+      eventBus.emit(Events.StatsBarVisibilityChanged, {
+        keepStatsBarVisible: updated.app.keepStatsBarVisible,
+      })
+    }
     if (old.app.sidebarColor !== updated.app.sidebarColor) {
       eventBus.emit(Events.SidebarColorChanged, {
         sidebarColor: updated.app.sidebarColor,
@@ -558,6 +580,7 @@ let supervisor: EngineSupervisor
 let pluginHttpClient: PluginHttpClient | undefined
 let proxyBridge: ProxyBridgeManager
 let speedLimitController: SpeedLimitController
+let handoffJournal: DownloadHandoffJournal | undefined
 let sessionManager: SessionManager
 let completedEngineTaskCleanup: CompletedEngineTaskCleanup
 let pollingScheduler: PollingScheduler
@@ -912,7 +935,30 @@ async function handlePolledTasks(
 ): Promise<void> {
   if (supervisor.getState() !== EngineState.Ready) return
   let dirty = false
+  // 优先接力已完成并自动跟进真实 BT 子任务的磁力元数据记录，防止残留哈希命名磁力任务 (#2552)
+  const followedResult = await reconcileFollowedMagnetTasks(rawTasks, {
+    taskManager,
+    persistTask,
+    retireMetadataGid: (gid) => {
+      runShellAsyncWork('followed magnet metadata eviction', async () => {
+        try {
+          if (!mainProcessWork.isAccepting()) return
+          await aria2Adapter.removeDownloadResult(gid)
+        } catch (err) {
+          log.warn(
+            { err, gid },
+            'failed to remove followed magnet metadata result'
+          )
+        }
+      })
+    },
+    log,
+  })
+  if (followedResult.dirty) dirty = true
   for (const raw of rawTasks) {
+    if (followedResult.skippedGids.has(raw.gid)) {
+      continue
+    }
     if (shouldSkipForPendingMagnetMetadata(raw, magnetTracker)) {
       continue
     }
@@ -1292,18 +1338,20 @@ function buildFinalizeDeps(adapter: Aria2Adapter) {
       if (!durableFinalizeRuntime) {
         throw new Error('durable finalize runtime is unavailable')
       }
+      // 兼容符号链接保存目录（如 macOS 将 ~/Downloads 软链至外置盘）的存量任务落盘
+      const normalized = await canonicalizeFinalizeCommitRequest(input)
       const post =
-        input.occurrence?.type === 'terminal' && pluginHookRuntime
+        normalized.occurrence?.type === 'terminal' && pluginHookRuntime
           ? await pluginHookRuntime.prepareTerminal(
-              input.task,
-              input.occurrence
+              normalized.task,
+              normalized.occurrence
             )
           : { postDeliveries: [], beforeCommit: () => undefined }
       await durableFinalizeRuntime.commit({
-        ...input,
+        ...normalized,
         postDeliveries: post.postDeliveries,
         beforeCommit: () => {
-          input.beforeCommit?.()
+          normalized.beforeCommit?.()
           post.beforeCommit()
         },
       })
@@ -1416,10 +1464,33 @@ async function startEngineAndRestore(
   try {
     await appliedDownloadProxyPolicy.runWithSnapshot(
       async (_snapshot, lease) => {
+        if (handoffJournal) {
+          const directories = createDownloadDirectories({
+            getSettings: () => settingsManager.getApp(),
+          })
+          for (const taskId of handoffJournal.pendingActivations()) {
+            try {
+              await activateDesktopHandoff(
+                handoffJournal,
+                motrixDb,
+                adapter,
+                taskId,
+                directories.resolveSelection
+              )
+            } catch {
+              log.warn(
+                { taskId },
+                'download handoff activation remains pending'
+              )
+            }
+          }
+        }
         await legacyBtActivationService?.recover()
         await legacyHttpActivationService?.recover()
-        await sessionManager.restore(lease.assertCurrent, (snapshot) =>
-          completedEngineTaskCleanup.observe(snapshot)
+        await sessionManager.restore(
+          lease.assertCurrent,
+          (snapshot) => completedEngineTaskCleanup.observe(snapshot),
+          readHandoffActivationOwners(motrixDb)
         )
         await sessionManager.recoverLegacyTaskLost(lease.assertCurrent)
       }
@@ -2106,6 +2177,28 @@ async function initializeMainProcess(): Promise<void> {
   )
 
   if (!legacyImportService) motrixDb.init()
+  try {
+    const override = process.env.MOTRIX_DOWNLOAD_HANDOFF
+    const enabled = override === undefined || override === '1'
+    if (
+      enabled ||
+      motrixDb.database
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='handoff_instance'"
+        )
+        .get()
+    ) {
+      handoffJournal = new DownloadHandoffJournal(
+        motrixDb,
+        await LibsodiumSecretStore.create({
+          userDataDir: platform.userDataDir,
+        }),
+        () => enabled
+      )
+    }
+  } catch {
+    log.warn('download handoff ledger unavailable')
+  }
   getLegacyBtActivationService()
   getLegacyHttpActivationService()
   legacyImportService?.setPersistenceLane((operation) =>
@@ -2743,6 +2836,7 @@ async function initializeMainProcess(): Promise<void> {
       eventBus,
       publishTaskUpdate,
       activityRecorder: activeTaskActivityService,
+      prepareSaveDir: canonicalizeSaveDir,
       persistTask,
       persistTaskWithPluginMetadata:
         pluginRuntime.persistTaskWithPluginMetadata,
@@ -2869,6 +2963,16 @@ async function initializeMainProcess(): Promise<void> {
       getSettings: () => settingsManager.getApp(),
     })
     return bootstrapBridge({
+      ...(handoffJournal
+        ? {
+            extensionHandoff: desktopDownloadHandoff(
+              handoffJournal,
+              motrixDb,
+              sessionManager,
+              createTaskDeps
+            ),
+          }
+        : {}),
       mediaMetaStore,
       getMainWindow: () => windowManager?.get('main') ?? null,
       motrixVersion: app.getVersion(),

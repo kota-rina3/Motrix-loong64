@@ -18,13 +18,13 @@ export const FLATPAK_BUILDER_TOOLS_COMMIT =
 // tag resolves to is pinned by hand (and cross-checked against the manifest).
 export const ARIA2_SOURCE = Object.freeze({
   url: 'https://github.com/motrixapp/aria2.git',
-  // v1.37.0-motrix.24 — current Motrix aria2 fork release
-  commit: '5f6f001d1fd7c9f8abd6b3bd15ece18cc3629a3b',
+  // v1.37.0-motrix.26 — current Motrix aria2 fork release
+  commit: 'c160f8b17aa63ce7c156292d94d9cce46bfd3f26',
 })
 
 const PNPM_SOURCE = Object.freeze({
-  url: 'https://registry.npmjs.org/pnpm/-/pnpm-12.18.0.tgz',
-  sha256: '29d1d7d99bf6ec6d0a3dbb0ec5656f0d16e997e8be676ca45c581d11cb71f753',
+  url: 'https://registry.npmjs.org/pnpm/-/pnpm-12.23.0.tgz',
+  sha256: '6501a897dcfe072e8df2957c94c46f27f71901b28f2e02a167f91e0ac7905859',
 })
 
 const RUST_SOURCES = Object.freeze({
@@ -282,7 +282,7 @@ export async function verifyFlatpakPackaging(root = REPO_ROOT) {
       'pnpm_root=/run/build/motrix/flatpak-node/pnpm-cli/lib/node_modules/pnpm'
     ) &&
       motrixCommands.includes('node "$pnpm_root/install.js"') &&
-      motrixCommands.includes('test "$(pnpm --version)" = \'12.18.0\'') &&
+      motrixCommands.includes('test "$(pnpm --version)" = \'12.23.0\'') &&
       motrixBuildOptions.includes(
         '/run/build/motrix/flatpak-node/pnpm-cli/bin'
       ),
@@ -442,7 +442,7 @@ export async function verifyFlatpakPackaging(root = REPO_ROOT) {
     'generated pnpm store must use v11'
   )
   for (const arch of ['x64', 'arm64']) {
-    const filename = `@pnpm__exe.linux-${arch}-12.18.0.tgz`
+    const filename = `@pnpm__exe.linux-${arch}-12.23.0.tgz`
     const source = generatedSources.find(
       (candidate) => candidate?.['dest-filename'] === filename
     )

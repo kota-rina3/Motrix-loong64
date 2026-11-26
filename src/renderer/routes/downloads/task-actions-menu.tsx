@@ -26,7 +26,7 @@ import { OperationTaskMenuItems } from '@renderer/features/plugin-operations/ope
 import { useExitSnapshot } from '@renderer/hooks/use-exit-snapshot'
 import { openAddTaskDialog } from '@renderer/lib/open-add-task-dialog'
 import { openMagnetFileSelection } from '@renderer/lib/open-magnet-file-selection'
-import { openTaskFile } from '@renderer/lib/open-task-file'
+import { openTaskFile, revealTaskFolder } from '@renderer/lib/open-task-file'
 import { transport } from '@renderer/lib/transport'
 import {
   hasHostFileActions,
@@ -142,6 +142,7 @@ export function TaskActionsMenu({
   const single = selected.length === 1 ? selected[0] : null
   const canChooseFiles = single && canSelectTaskFiles(single)
   const hasTransferActions =
+    actions.pausing ||
     actions.pauseCount +
       actions.resumeCount +
       actions.retryCount +
@@ -299,17 +300,7 @@ export function TaskActionsMenu({
           {single && hasHostFileActions() && canRevealTaskFolder(single) && (
             <DropdownMenuItem
               onClick={() => {
-                void transport
-                  .invoke(Commands.RevealInFolder, { taskId: single.id })
-                  .catch((error: unknown) =>
-                    toast.add({
-                      title: t('panel.downloads.action.singleTaskFailed', {
-                        name: single.name,
-                        reason: String(error),
-                      }),
-                      type: 'error',
-                    })
-                  )
+                void revealTaskFolder(single, t)
               }}
             >
               {t(hostRevealFolderLabelKey())}
@@ -332,9 +323,19 @@ export function TaskActionsMenu({
       visible: hasTransferActions,
       content: (
         <>
-          {actions.pauseCount > 0 && (
-            <DropdownMenuItem onClick={() => void actions.onPause()}>
-              {t('panel.downloads.action.pause')}
+          {(actions.pauseCount > 0 || actions.pausing) && (
+            <DropdownMenuItem
+              disabled={actions.pausing}
+              onClick={() => void actions.onPause()}
+            >
+              {t(
+                actions.pausing
+                  ? 'panel.downloads.action.pausing'
+                  : 'panel.downloads.action.pause'
+              )}
+              {actions.pausing &&
+                actions.total > 1 &&
+                ` (${actions.pausingCount})`}
             </DropdownMenuItem>
           )}
           {actions.resumeCount > 0 && (

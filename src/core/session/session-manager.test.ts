@@ -533,6 +533,72 @@ describe('SessionManager', () => {
     vi.restoreAllMocks()
   })
 
+  it('leaves an unresolved handoff with its reserved owner when no engine task can be found', async () => {
+    const gid = 'abcd1234abcd1234'
+    seedAsPair(db, {
+      motrixId: 'handoff',
+      gid,
+      kind: TaskKind.Direct,
+      type: TaskType.Http,
+      status: TaskStatus.Queued,
+    })
+    await session.restore(undefined, undefined, new Map([['handoff', gid]]))
+    expect(taskManager.getById('handoff')?.engineTaskId).toBe(gid)
+    expect(taskManager.isEngineTaskIdRetired(gid)).toBe(true)
+    expect(adapter.createDownload).not.toHaveBeenCalled()
+  })
+
+  describe('interrupted torrent creation cleanup', () => {
+    const gid = '123456789abcdef0'
+    const hash = 'a'.repeat(40)
+    function seed(markedGid = gid) {
+      seedAsPair(db, {
+        motrixId: 'failed-create',
+        gid,
+        kind: TaskKind.Bt,
+        infoHash: hash,
+        status: TaskStatus.Error,
+        payload: { unconfirmedTorrentCreateGid: markedGid },
+      })
+    }
+    it('removes the durable engine result even if its GID was evicted from memory', async () => {
+      seed()
+      vi.mocked(adapter.getTaskStatus).mockResolvedValue(null)
+      await session.restore()
+      expect(adapter.removeDownloadResult).toHaveBeenCalledWith(gid)
+      expect(adapter.forceRemoveTask).not.toHaveBeenCalled()
+      expect(db.getTask('failed-create')).toBeNull()
+    })
+    it('retains the failed owner on uncertain cleanup and does not resubmit', async () => {
+      seed()
+      vi.mocked(adapter.getTaskStatus).mockResolvedValue(null)
+      vi.mocked(adapter.removeDownloadResult).mockRejectedValue(
+        new Error('engine disconnected')
+      )
+      await session.restore()
+      expect(db.getTask('failed-create')?.task.aggStatus).toBe(TaskStatus.Error)
+      expect(taskManager.getById('failed-create')?.status).toBe(
+        TaskStatus.Error
+      )
+      expect(adapter.addTorrent).not.toHaveBeenCalled()
+    })
+    it('does not remove an engine task with another content identity', async () => {
+      seed()
+      vi.mocked(adapter.getTaskStatus).mockResolvedValue(
+        createTask({ infoHash: 'b'.repeat(40) })
+      )
+      await session.restore()
+      expect(adapter.removeDownloadResult).not.toHaveBeenCalled()
+      expect(adapter.forceRemoveTask).not.toHaveBeenCalled()
+    })
+    it('preserves a replacement instance after an explicit retry', async () => {
+      seed('different-reservation')
+      await session.restore()
+      expect(adapter.removeDownloadResult).not.toHaveBeenCalled()
+      expect(db.getTask('failed-create')).toBeTruthy()
+    })
+  })
+
   describe('engine session quarantine', () => {
     const failed = {
       engineTaskId: '2222222222222222',
@@ -1232,6 +1298,36 @@ describe('SessionManager', () => {
       expect(adapter.removeDownloadResult).toHaveBeenCalledTimes(2)
       expect(adapter.removeDownloadResult).toHaveBeenCalledWith('seg-video')
       expect(adapter.removeDownloadResult).toHaveBeenCalledWith('seg-audio')
+    })
+
+    it('removes orphan motrix-media-* directories under mediaTmpRoot during startup sweep without touching unrelated entries', async () => {
+      const mediaRoot = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'motrix-media-sweep-')
+      )
+      const orphanDir = path.join(mediaRoot, 'motrix-media-stale01')
+      const unrelatedDir = path.join(mediaRoot, 'keep-me')
+      const unrelatedFile = path.join(mediaRoot, 'motrix-media-note.txt')
+      fs.mkdirSync(path.join(orphanDir, 'video'), { recursive: true })
+      fs.writeFileSync(path.join(orphanDir, 'video', '000001.ts'), 'bytes')
+      fs.mkdirSync(unrelatedDir, { recursive: true })
+      fs.writeFileSync(unrelatedFile, 'keep')
+
+      try {
+        const mediaSession = new SessionManager(
+          taskManager,
+          rpc,
+          db,
+          adapter,
+          mediaRoot
+        )
+        await mediaSession.purgeEphemeralMediaRows()
+
+        expect(fs.existsSync(orphanDir)).toBe(false)
+        expect(fs.existsSync(unrelatedDir)).toBe(true)
+        expect(fs.existsSync(unrelatedFile)).toBe(true)
+      } finally {
+        fs.rmSync(mediaRoot, { recursive: true, force: true })
+      }
     })
 
     it('still purges a media row when force-remove races or fails', async () => {

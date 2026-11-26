@@ -1,4 +1,5 @@
 import type {
+  DownloadsOpeningView,
   FileDeletionMode,
   NotificationBadgeStyle,
 } from '@shared/schemas/app-settings'
@@ -237,6 +238,7 @@ export interface MotrixAppSettings {
   language: LanguagePreference
   directoryPreferences: DirectoryPreferences
   defaultSaveDir: string
+  downloadsOpeningView: DownloadsOpeningView
   /** Desktop task file deletion only; the server always deletes directly. */
   fileDeletionMode: FileDeletionMode
   notifyOnComplete: boolean
@@ -258,6 +260,7 @@ export interface MotrixAppSettings {
   lightweightMode: boolean
   /** Show download progress in the macOS Dock or Windows taskbar. Default false. */
   showDownloadProgress: boolean
+  keepStatsBarVisible: boolean
   traySpeedometer: boolean
   /** Linux tray artwork color; auto follows the resolved application theme. */
   trayIconColor: TrayIconColor

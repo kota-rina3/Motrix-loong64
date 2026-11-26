@@ -16,11 +16,15 @@ export function appLocaleProjection(
       delete catalog.operatorAdmin
       if (host === 'renderer')
         return { code: JSON.stringify(catalog), map: null }
+      // Password settings and their validation are rendered only in the Web UI.
+      delete catalog.operatorToken
       const creator = catalog.createTorrent as
         | Record<string, unknown>
         | undefined
       if (creator) catalog.createTorrent = { menuLabel: creator.menuLabel }
       const settings = catalog.settings as Record<string, unknown> | undefined
+      // The Downloads settings dialog renders exclusively in the renderer.
+      if (settings) delete settings.downloads
       const integration = settings?.integration as
         | Record<string, unknown>
         | undefined

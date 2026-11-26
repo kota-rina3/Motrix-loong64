@@ -91,6 +91,7 @@ import {
 } from '../task/task-row-to-download-task'
 import { restoreTaskSaveDirectory } from '../task/task-save-directory'
 import { isMagnetCleanupTombstoneHidden } from '../torrent/magnet-cleanup-quarantine'
+import { getFollowedBtGid } from '../torrent/magnet-follow-reconciler'
 import { computeUriHash, deriveInfoHash } from './content-key'
 import {
   createEngineCheckpointProbe,
@@ -395,6 +396,54 @@ export class SessionManager {
       // must not make the whole download engine unavailable.
       log.warn({ err }, 'startup: media segment sweep failed')
     }
+
+    // 同步清理上次异常退出或强杀遗留在系统临时目录的孤儿媒体分片目录，避免长期占用系统盘空间
+    await this.cleanupOrphanMediaTempDirs()
+  }
+
+  private async cleanupOrphanMediaTempDirs(): Promise<void> {
+    if (!this.mediaTmpRoot) return
+    try {
+      const entries = await fs.promises.readdir(this.mediaTmpRoot, {
+        withFileTypes: true,
+      })
+      let removed = 0
+      for (const entry of entries) {
+        // 仅清理本应用生成的 motrix-media-* 孤儿目录，绝不触碰符号链接或外部文件
+        if (
+          !entry.isDirectory() ||
+          entry.isSymbolicLink() ||
+          !entry.name.startsWith('motrix-media-')
+        ) {
+          continue
+        }
+        const target = path.join(this.mediaTmpRoot, entry.name)
+        try {
+          await fs.promises.rm(target, { recursive: true, force: true })
+          removed++
+        } catch (err) {
+          log.warn(
+            { err, target },
+            'startup: failed to remove orphan media temp directory'
+          )
+        }
+      }
+      if (removed > 0) {
+        log.info(
+          { count: removed, mediaTmpRoot: this.mediaTmpRoot },
+          'startup: cleaned orphan media temp directories'
+        )
+      }
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err ? err.code : undefined
+      if (code !== 'ENOENT') {
+        log.warn(
+          { err, mediaTmpRoot: this.mediaTmpRoot },
+          'startup: orphan media temp directory scan failed'
+        )
+      }
+    }
   }
 
   runExclusivePersistence<T>(operation: () => T | Promise<T>): Promise<T> {
@@ -624,7 +673,7 @@ export class SessionManager {
     this.db.saveTasksBatch(payloads)
   }
 
-  private async buildTaskPayload(
+  async buildTaskPayload(
     task: DownloadTask,
     now: number
   ): Promise<TaskWithInstances> {
@@ -792,7 +841,8 @@ export class SessionManager {
 
   async restore(
     assertProxyCurrent?: () => void,
-    observeCompletedTask?: (snapshot: DownloadTask) => Promise<unknown>
+    observeCompletedTask?: (snapshot: DownloadTask) => Promise<unknown>,
+    pendingHandoffs: ReadonlyMap<string, string> = new Map()
   ): Promise<void> {
     // aria2 is the source of truth for engine lifecycle. motrix.db is a
     // metadata sidecar tracking task identity and the relationship between
@@ -801,7 +851,56 @@ export class SessionManager {
     // reconstruct the parent task by reading all its sibling instances.
     // Anything left over in motrix.db after Pass 1 is an orphan.
 
-    const persisted = this.db.getAllTasks()
+    const handoffGids = new Set(pendingHandoffs.values())
+    const isolatedHandoffs = new Map<string, TaskWithInstances>()
+    const unconfirmed = new Map<string, TaskWithInstances>()
+    const persisted: TaskWithInstances[] = []
+    for (const pair of this.db.getAllTasks()) {
+      const owner = pair.instances[0]
+      if (
+        pair.task.kind === TaskKind.Bt &&
+        pair.task.aggStatus === TaskStatus.Error &&
+        pair.instances.length === 1 &&
+        owner?.gid &&
+        owner.payload.unconfirmedTorrentCreateGid === owner.gid
+      ) {
+        try {
+          // Compensation was interrupted. Only the caller-reserved GID is ours.
+          // Never infer absence from a timeout or delete any downloaded files.
+          const live = await this.adapter.getTaskStatus(owner.gid)
+          if (live !== null && (!live.infoHash || !pair.task.infoHash)) {
+            unconfirmed.set(owner.gid, pair)
+            continue
+          }
+          if (
+            !live ||
+            live.infoHash?.toLowerCase() === pair.task.infoHash?.toLowerCase()
+          ) {
+            if (
+              live &&
+              ![
+                TaskStatus.Error,
+                TaskStatus.Removed,
+                TaskStatus.Completed,
+              ].includes(live.status)
+            )
+              await this.adapter.forceRemoveTask(owner.gid)
+            // The SQLite-backed engine can retain a GID outside its in-memory window.
+            await this.adapter.removeDownloadResult(owner.gid)
+          }
+          this.db.deleteTask(pair.task.motrixId)
+          continue
+        } catch {
+          log.warn(
+            { taskId: pair.task.motrixId },
+            'torrent creation cleanup still unconfirmed'
+          )
+          unconfirmed.set(owner.gid, pair)
+          continue
+        }
+      }
+      persisted.push(pair)
+    }
     const byMotrixId = new Map<string, TaskWithInstances>()
     const instanceByGid = new Map<
       string,
@@ -815,6 +914,14 @@ export class SessionManager {
     const migrationGids = new Set<string>()
 
     for (const pair of persisted) {
+      if (
+        pair.instances.some(
+          (i) => i.gid && i.gid === pendingHandoffs.get(pair.task.motrixId)
+        )
+      ) {
+        isolatedHandoffs.set(pair.task.motrixId, pair)
+        continue
+      }
       byMotrixId.set(pair.task.motrixId, pair)
       for (const gid of getLegacyQuarantinedGids(pair)) migrationGids.add(gid)
       if (isInactiveLegacyTask(pair)) continue
@@ -871,9 +978,33 @@ export class SessionManager {
       )
     }
     const aria2GidSet = new Set(aria2Tasks.map((t) => t.gid))
+    // 预处理已完成并跟进到真实 BT 子任务的磁力元数据行，将父任务归属接力至子 GID 并清理旧元数据行 (#2552)
+    const followedMetadataGids = new Set<string>()
+    for (const aria2 of aria2Tasks) {
+      const nextGid = getFollowedBtGid(aria2)
+      if (!nextGid) continue
+      followedMetadataGids.add(aria2.gid)
+      aria2GidSet.delete(aria2.gid)
+      const direct = instanceByGid.get(aria2.gid)
+      if (direct && !instanceByGid.has(nextGid)) {
+        instanceByGid.set(nextGid, {
+          motrixId: direct.motrixId,
+          instance: { ...direct.instance, gid: nextGid },
+        })
+      }
+    }
 
     this.taskManager.clear()
-    const consumedMotrixIds = new Set<string>()
+    for (const pair of unconfirmed.values()) {
+      this.taskManager.add(taskRowToDownloadTask(pair.task, pair.instances))
+    }
+    // The outbox owns activation. Generic orphan recovery must not issue a second GET.
+    for (const [id, pair] of isolatedHandoffs) {
+      const task = taskRowToDownloadTask(pair.task, pair.instances)
+      this.taskManager.reserveEngineTaskId(task.engineTaskId)
+      this.taskManager.setReservedEngineTaskOwner(id, task, task.engineTaskId)
+    }
+    const consumedMotrixIds = new Set(isolatedHandoffs.keys())
 
     // Completion observations and engine-row evictions collected during Pass 1.
     // Each eviction preserves its own force-remove → purge order; batching lets
@@ -890,7 +1021,18 @@ export class SessionManager {
 
     // Pass 1 — drive from aria2 rows.
     for (const aria2 of aria2Tasks) {
+      if (handoffGids.has(aria2.gid)) continue
+      if (unconfirmed.has(aria2.gid)) continue
       if (migrationGids.has(aria2.gid)) continue
+      if (followedMetadataGids.has(aria2.gid)) {
+        evictions.push(
+          this.evictEngineRow(
+            aria2,
+            'restore: failed to evict followed magnet metadata row'
+          )
+        )
+        continue
+      }
       // Media segments are ephemeral children of a coordinator task. Older
       // versions left them in aria2's durable store, so hide AND evict them;
       // skipping adoption alone made the restarted downloads invisible.

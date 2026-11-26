@@ -9,7 +9,7 @@
     "openDsm": "Open DSM to sign in"
   },
   "operatorAdmin": {
-    "help": "Uso:\n  motrix-admin pairing pending [--json]\n  motrix-admin pairing approve <user-code> [--json]\n  motrix-admin pairing deny <user-code> [--json]\n  motrix-admin extension pair\n\nO comando se comunica apenas com o servidor Motrix em execução, pela interface de loopback do contêiner.",
+    "help": "Uso:\n  motrix-admin pairing pending [--json]\n  motrix-admin pairing approve <user-code> [--json]\n  motrix-admin pairing deny <user-code> [--json]\n  motrix-admin extension pair\n\nO comando se comunica apenas com o servidor Motrix em execução, pela interface de loopback do contêiner.\n\n  motrix-admin token set [--stdin] [--json]\nSet a custom administrator token; weak tokens are accepted with a warning.",
     "errorPrefix": "motrix-admin: {{message}}",
     "usageHint": "Execute `motrix-admin --help` para ver as instruções de uso.",
     "pending": {
@@ -71,6 +71,21 @@
       "cancelled": "Pairing code view closed. No approval or denial was sent.",
       "invalidSelection": "Select exactly one listed request by its number.",
       "unavailable": "The selected request expired, ended or changed. Start a new pairing attempt in the Extension."
+    },
+    "token": {
+      "weak": "This token may be easy to guess. Consider a longer, unique passphrase. You can still save it.",
+      "invalid": "Enter a nonblank token of up to 1,024 characters, without control characters.",
+      "mismatch": "The new tokens do not match.",
+      "incorrectToken": "The current token is incorrect. Check it and try again.",
+      "managed": "This token is managed by MOTRIX_OPERATOR_TOKEN. Change the deployment environment variable and restart the server.",
+      "unavailable": "The token could not be saved. The previous token is still active. Check server storage and retry.",
+      "rateLimited": "Too many attempts. Wait a minute and try again.",
+      "unknown": "The result could not be confirmed. Check the token file on the server before retrying.",
+      "prompt": "New token (input hidden):",
+      "confirm": "Confirm new token:",
+      "saved": "Token updated. Existing sessions have been signed out. Downloads continue.",
+      "ttyRequired": "Use an interactive terminal, or token set --stdin to read the token from standard input.",
+      "cancelled": "Token change cancelled."
     }
   },
   "common": {
@@ -897,6 +912,7 @@
       },
       "action": {
         "pause": "Pausar",
+        "pausing": "Pausando…",
         "queueMoveFailed": "Não foi possível atualizar a fila de espera.",
         "queueTaskStarted": "A tarefa não está mais na fila de espera.",
         "queueMoveHint": "A posição na fila determina qual download em espera será iniciado a seguir. A ordenação das colunas é salva separadamente.",
@@ -962,7 +978,8 @@
         "downloadToDevice": "Download to this device",
         "revealInFileStation": "Show in File Station",
         "nasFileUnavailable": "File access could not be authorized. Check the account and folder permissions.",
-        "fileStationWindowBlocked": "The browser blocked the File Station window. Allow popups for this site and try again."
+        "fileStationWindowBlocked": "The browser blocked the File Station window. Allow popups for this site and try again.",
+        "fnosHostRequired": "Abra o Motrix pela área de trabalho do fnOS ou pelo aplicativo móvel para usar esta ação de arquivo."
       },
       "titleCount": "Exibidos: {{shown}} · total: {{total}}",
       "type": {
@@ -1154,7 +1171,8 @@
       },
       "undoCorrection": "Desfazer correção do URL",
       "submissionUnconfirmed": "O resultado não foi confirmado. Ao tentar novamente, a solicitação original será verificada antes de criar outra tarefa.",
-      "selectNasTorrent": "Choose a torrent from the NAS"
+      "selectNasTorrent": "Choose a torrent from the NAS",
+      "fnosAuthorizationPopupBlocked": "Permita pop-ups para este site e selecione a pasta novamente."
     },
     "detail": {
       "peers": "Pares: {{count}}",
@@ -1229,6 +1247,7 @@
         "checksumMismatch": "A soma de verificação do arquivo não corresponde",
         "tooManyRedirects": "Redirecionamentos demais",
         "serverError": "O servidor retornou um erro",
+        "btPortBindFailed": "A porta de escuta do BitTorrent está indisponível",
         "btMetadataFailed": "Não foi possível obter os metadados do torrent",
         "btTrackerError": "Falha na conexão com o rastreador",
         "generic": "Falha no download"
@@ -1242,6 +1261,7 @@
         "pathTooLong": "Encurte o caminho da pasta de destino ou o nome do arquivo e tente novamente",
         "checksumMismatch": "O arquivo baixado pode estar corrompido; baixe-o novamente para verificar",
         "tooManyRedirects": "O link de origem pode estar inválido; tente outro link",
+        "btPortBindFailed": "Altere a porta de escuta BT nas configurações do BitTorrent, reinicie o mecanismo e tente novamente",
         "btMetadataFailed": "Verifique o link magnet ou adicione mais rastreadores e tente novamente"
       }
     },
@@ -1400,6 +1420,8 @@
       "runModeLinuxDesc": "A disponibilidade da bandeja do sistema e o comportamento de ativação dependem do seu ambiente de área de trabalho.",
       "lightweightMode": "Modo leve",
       "lightweightModeDesc": "Economiza memória com a janela fechada. Os downloads continuam, mas reabrir demora mais e as alterações não salvas são descartadas.",
+      "keepStatsBarVisible": "Manter estatísticas visíveis com os detalhes abertos",
+      "keepStatsBarVisibleDesc": "Manter a barra de estatísticas de download abaixo do painel de detalhes da tarefa.",
       "byteUnitSystem": "Unidades de tamanho e velocidade",
       "byteUnitSystemDesc": "Escolha como os tamanhos dos arquivos e as velocidades são exibidos.",
       "byteUnitDecimal": "Decimal ({{megabyte}}, {{gigabyte}} · 1000)",
@@ -1802,6 +1824,8 @@
       "defaultDownloadFolder": "Pasta de download padrão",
       "autofillFromClipboard": "Preencher links da área de transferência",
       "fillInLinksWhenOpeningNewTask": "Cola os links copiados ao abrir uma nova tarefa.",
+      "openingView": "Ao abrir os downloads, mostrar",
+      "rememberLastSelection": "Lembrar a última seleção",
       "saveFolders": "Pastas de destino",
       "description": "Arquivos, velocidade de download e conexões"
     },
@@ -3569,5 +3593,27 @@
     "invalidOptions": "Cada lista aceita até {{limit}} URLs válidas. Torrents privados precisam de um rastreador.",
     "menuLabel": "Criar arquivo torrent…",
     "downloadRequested": "Download solicitado: {{path}}"
+  },
+  "operatorToken": {
+    "title": "Access password",
+    "change": "Change password",
+    "effect": "Other devices will need to sign in again.",
+    "currentToken": "Current password",
+    "newToken": "New password",
+    "confirmation": "Confirm new password",
+    "weak": "If you plan to access Motrix over the public internet, use a stronger password.",
+    "invalid": "Remove line breaks and other control characters.",
+    "mismatch": "The passwords do not match.",
+    "incorrectToken": "The current password is incorrect. Try again.",
+    "managed": "This password is managed by the server administrator.",
+    "unavailable": "Could not save. Your current password still works. Try again later.",
+    "rateLimited": "Too many attempts. Wait a minute and try again.",
+    "unknown": "Connection interrupted. The change could not be confirmed.",
+    "saved": "Access password updated.",
+    "saving": "Updating…",
+    "update": "Update password",
+    "requiredCurrent": "Enter your current password.",
+    "requiredNew": "Enter a new password.",
+    "tooLong": "This password is too long. Shorten it and try again."
   }
 }

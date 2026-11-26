@@ -118,6 +118,7 @@ import {
 import { taskRowToDownloadTask } from '@core/task/task-row-to-download-task'
 import { TaskUpdatePublisher } from '@core/task/task-update-publisher'
 import { TorrentMetaStoreImpl } from '@core/task/torrent-meta-store'
+import { reconcileFollowedMagnetTasks } from '@core/torrent/magnet-follow-reconciler'
 import { MagnetSelectionTimeout } from '@core/torrent/magnet-selection-timeout'
 import { MagnetTracker } from '@core/torrent/magnet-tracker'
 import { shouldSkipForPendingMagnetMetadata } from '@core/torrent/metadata-task-filter'
@@ -172,7 +173,7 @@ import { createApp } from './http/app'
 import { buildServerCommandHandlers } from './ipc/commands'
 import { buildServerQueryHandlers } from './ipc/queries'
 import { createServerMediaRuntime } from './media-runtime'
-import { provisionOperatorToken } from './operator-token'
+import { persistOperatorToken, provisionOperatorToken } from './operator-token'
 import { FnosAccountAuthority } from './platform/fnos/accounts'
 import { FnosFiles } from './platform/fnos/files'
 import { registerFnosRoutes } from './platform/fnos/routes'
@@ -216,6 +217,7 @@ import { ServerDirectoryService } from './server-directory-service'
 import {
   createServerExitCoordinator,
   createServerShutdown,
+  registerServerExitSignals,
   runServerStartup,
   type ServerShutdownActions,
 } from './shutdown'
@@ -287,11 +289,7 @@ async function main() {
     process.exit(Math.max(code, startupExitCode))
   })
   requestActiveServerExit = requestExit
-  const shutdownAndExit = () => {
-    void requestExit(0)
-  }
-  process.once('SIGINT', shutdownAndExit)
-  process.once('SIGTERM', shutdownAndExit)
+  registerServerExitSignals(requestExit)
 
   const runShellAsyncWork = (
     label: string,
@@ -419,6 +417,14 @@ async function main() {
           old.app.notificationBadgeStyle !== updated.app.notificationBadgeStyle
         ) {
           eventBus.emit(Events.NotificationsChanged)
+        }
+        if (old.app.downloadsOpeningView !== updated.app.downloadsOpeningView) {
+          eventBus.emit(Events.DownloadsOpeningViewChanged)
+        }
+        if (old.app.keepStatsBarVisible !== updated.app.keepStatsBarVisible) {
+          eventBus.emit(Events.StatsBarVisibilityChanged, {
+            keepStatsBarVisible: updated.app.keepStatsBarVisible,
+          })
         }
         if (old.app.sidebarColor !== updated.app.sidebarColor) {
           eventBus.emit(Events.SidebarColorChanged, {
@@ -1118,7 +1124,23 @@ async function main() {
   ): Promise<void> {
     if (supervisor.getState() !== EngineState.Ready) return
     let dirty = false
+    // 优先接力已完成并自动跟进真实 BT 子任务的磁力元数据记录，防止残留哈希命名磁力任务 (#2552)
+    const followedResult = await reconcileFollowedMagnetTasks(rawTasks, {
+      taskManager,
+      persistTask,
+      retireMetadataGid: (gid) => {
+        void adapter.removeDownloadResult(gid).catch((err: unknown) => {
+          log.warn(
+            { err, gid },
+            'failed to remove followed magnet metadata result'
+          )
+        })
+      },
+      log,
+    })
+    if (followedResult.dirty) dirty = true
     for (const raw of rawTasks) {
+      if (followedResult.skippedGids.has(raw.gid)) continue
       if (mediaRuntime.isSegmentTask(raw)) continue
       if (shouldSkipForPendingMagnetMetadata(raw, magnetTracker)) {
         continue
@@ -1560,6 +1582,10 @@ async function main() {
       ? undefined
       : {
           operatorToken: operator.token,
+          tokenSource: operator.source,
+          persistToken: operator.path
+            ? (token) => persistOperatorToken(operator.path as string, token)
+            : undefined,
           publicUrl: process.env.MOTRIX_PUBLIC_URL,
           onEventSocketRejected: (detail) =>
             log.warn(detail, 'operator event connection rejected'),

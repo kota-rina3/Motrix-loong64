@@ -68,6 +68,41 @@
   </screenshots>
 
   <releases>
+    <release version="2.4.7" date="2026-11-26">
+      <description>
+        <p>Updates Electron to 45.5.0, pnpm to 12.23.0, and core UI/runtime dependencies (including fnOS SDK 0.7.0 top-level web file-action protection), alongside aria2 1.37.0-motrix.26 and all download/resume/SMB/BT fixes from 2.4.6.</p>
+      </description>
+    </release>
+    <release version="2.4.6" date="2026-11-26">
+      <description>
+        <p>Bundles aria2 1.37.0-motrix.26 to restore multi-connection HTTP downloads across dynamic redirects, disables HTTP gzip compression to preserve progress and resume, adds macOS SMB finalize support, keeps direct magnets in the chosen save directory, moves default BT ports off 6881, hardens aria2 binary probing, supports rotated signed redirect URLs on resume, and bounds runtime log and temporary media disk usage.</p>
+      </description>
+    </release>
+    <release version="2.4.5" date="2026-11-20">
+      <description><p>Enable recoverable handoff for paired local browser downloads by default.</p></description>
+    </release>
+    <release version="2.4.4" date="2026-11-20">
+      <description>
+        <p>Fixes stalls when adding torrents with many files. Updates MDXP to 0.10.0 and adds a SQLite ledger for paired download handoffs. Existing browser extensions retain their download submission flow.</p>
+      </description>
+    </release>
+    <release version="2.4.3" date="2026-11-17">
+      <description>
+        <p>
+          Adds custom Server access passwords and persistent download statistics
+          beside task details. Improves progress, pause feedback and fnOS integration.
+          Updates Electron and translation dependencies.
+        </p>
+      </description>
+    </release>
+    <release version="2.4.2" date="2026-11-15">
+      <description>
+        <p>
+          Cancels unfinished file finalization recovery when tasks are deleted.
+          Updates Electron, SQLite and WebSocket dependencies.
+        </p>
+      </description>
+    </release>
     <release version="2.4.1" date="2026-11-10">
       <description>
         <p>
